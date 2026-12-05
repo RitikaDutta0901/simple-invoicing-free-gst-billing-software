@@ -726,3 +726,44 @@ def test_hsn_preview_and_export_round_stored_quantities_to_two_decimals(client, 
 
     assert (row["uqc"], row["quantity"]) == ("KGS", expected)
     assert _export(client)["hsn"]["hsn_b2c"][0]["qty"] == expected
+
+
+# ── PDF tax columns ───────────────────────────────────────────────────────────
+
+
+def _pdf_row(html, category):
+    marker = f'<td class="category">{category}</td>'
+    return next(row for row in html.split("<tr>") if marker in row)
+
+
+def test_pdf_shows_tax_for_b2cl_b2cs_and_credit_notes(client, seller, monkeypatch):
+    from src.api.routes import ledgers as ledgers_routes
+
+    widget = _create_product(client, "S-1", "Widget", hsn_sac="8471")
+    walk_in = _create_ledger(client, "Walk-in")
+    _sale(client, walk_in, widget, items=[_line(widget, 1, 300000)], place_of_supply="10")
+    sold = _sale(client, walk_in, widget, items=[_line(widget, 1, 1000)])
+    _note(client, [sold])
+
+    seen = []
+    monkeypatch.setattr(
+        ledgers_routes, "render_pdf", lambda html, paper="a4": seen.append(html) or b"%PDF"
+    )
+    response = client.get("/api/ledgers/tax-ledger/gstr1/export-pdf", params=_period())
+
+    assert response.status_code == 200, response.text
+    html = seen[0]
+    b2cl = _pdf_row(html, "B2CL (large interstate, no GSTIN)")
+    assert "₹300,000.00" in b2cl
+    assert "₹0.00" in b2cl
+    assert "₹54,000.00" in b2cl
+    assert 'colspan="4"' not in b2cl
+    b2cs = _pdf_row(html, "B2CS (other sales, no GSTIN, before credit notes)")
+    assert "₹1,000.00" in b2cs
+    assert b2cs.count("₹90.00") == 2
+    assert "₹180.00" in b2cs
+    notes = _pdf_row(html, "Credit notes")
+    assert "₹1,000.00" in notes
+    assert notes.count("₹90.00") == 2
+    assert "₹180.00" in notes
+    assert 'colspan="4"' not in notes
