@@ -9,6 +9,7 @@ from src.models.user import User, UserRole
 from src.schemas.user import UserCreate, UserOut
 from src.core.security import get_password_hash
 from src.api.deps import require_platform_admin
+from src.api.routes.auth import find_user_by_email
 
 router = APIRouter()
 
@@ -20,6 +21,11 @@ def create_user(
     db: Session = Depends(get_db),
     _: User = Depends(require_platform_admin(UserRole.admin)),
 ):
+    if find_user_by_email(db, payload.email) is not None:
+        raise HTTPException(
+            status_code=409, detail="User with this email already exists."
+        )
+
     user = User(
         email=payload.email,
         full_name=payload.full_name,

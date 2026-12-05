@@ -145,6 +145,17 @@ def test_duplicate_email_returns_409(client, db_session):
     )
 
 
+def test_duplicate_email_in_a_different_case_returns_409(client, db_session):
+    first = _create_user(client, email="ravi@example.com")
+    assert first.status_code == 200, first.text
+
+    second = _create_user(client, email="Ravi@example.com")
+    assert second.status_code == 409, second.text
+    assert second.json()["detail"] == "User with this email already exists."
+
+    assert db_session.query(User).filter(User.email == "ravi@example.com").count() == 1
+
+
 def test_invalid_email_returns_422(client):
     response = _create_user(client, email="not-an-email")
     assert response.status_code == 422, response.text
